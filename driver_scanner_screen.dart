@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
@@ -323,6 +324,9 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
             tooltip: 'Keluar',
             icon: const Icon(Icons.logout),
             onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('remember_device', false);
+              await prefs.remove('cached_user_profile');
               await Supabase.instance.client.auth.signOut();
               if (!mounted) return;
               Navigator.of(context).pushReplacement(
