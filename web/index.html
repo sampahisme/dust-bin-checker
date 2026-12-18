@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Bin Sampah - Web Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <div id="login-view" class="login-wrap">
+    <div class="card">
+      <h2 style="margin-top:0">Login Dashboard Admin</h2>
+      <p style="color:var(--muted);font-size:13px">
+        Masuk menggunakan <strong>NIP</strong> dan password akun Admin.
+      </p>
+
+      <details id="supabase-setup-details" style="margin-bottom:12px">
+        <summary style="cursor:pointer;font-size:12px;color:var(--primary);font-weight:600">
+          Pengaturan Koneksi Supabase
+        </summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+          <div class="field">
+            <label for="cfg-url">Project URL</label>
+            <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" />
+          </div>
+          <div class="field">
+            <label for="cfg-key">Anon / Publishable Key</label>
+            <input id="cfg-key" type="text" placeholder="eyJ... atau sb_publishable_..." />
+          </div>
+          <button type="button" id="btn-save-cfg" class="btn btn-secondary btn-sm">
+            Simpan Koneksi di Browser
+          </button>
+        </div>
+      </details>
+
+      <form id="login-form" style="display:flex;flex-direction:column;gap:10px">
+        <div class="field">
+          <label for="login-nip">NIP</label>
+          <input id="login-nip" type="text" required placeholder="Contoh: admin01" />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn">Masuk</button>
+        <div id="login-error" style="color:var(--danger);font-size:12px"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APP VIEW -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <h1>Monitoring Aset & Pengangkutan Bin Sampah</h1>
+      <div class="topbar-actions">
+        <span id="admin-name-label"></span>
+        <button id="btn-refresh-all" class="btn btn-secondary btn-sm">Refresh</button>
+        <button id="btn-logout" class="btn btn-danger btn-sm">Keluar</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="tab-map">Peta Monitoring</button>
+      <button class="tab-btn" data-tab="tab-logs">Riwayat & Export</button>
+      <button class="tab-btn" data-tab="tab-bins">Aset Bin & Perbaikan</button>
+      <button class="tab-btn" data-tab="tab-devices">Approval Perangkat</button>
+      <button class="tab-btn" data-tab="tab-qr">Cetak Batch QR</button>
+      <button class="tab-btn" data-tab="tab-groups">Kelompok & User</button>
+    </nav>
+
+    <main class="container">
+      <!-- KPI -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Bin Terdaftar</div>
+          <div class="kpi-value" id="kpi-registered">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Diangkut Hari Ini</div>
+          <div class="kpi-value" id="kpi-today">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Bin Rusak</div>
+          <div class="kpi-value" id="kpi-damaged" style="color:var(--warning)">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Req. Ganti HP</div>
+          <div class="kpi-value" id="kpi-devreq" style="color:var(--danger)">0</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: PETA -->
+      <section id="tab-map" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Peta Sebaran & Status Bin</h2>
+            <div class="row">
+              <select id="map-filter-group">
+                <option value="">Semua Kelompok</option>
+              </select>
+              <select id="map-filter-status">
+                <option value="">Semua Status</option>
+                <option value="active">Active</option>
+                <option value="damaged">Damaged</option>
+                <option value="missing">Missing</option>
+              </select>
+            </div>
+          </div>
+          <div id="map"></div>
+          <p style="font-size:12px;color:var(--muted);margin:8px 0 0">
+            Legenda: 🟢 Active (Sudah diangkut hari ini) • 🔵 Active (Belum diangkut hari ini) • 🟠 Damaged (Tetap aktif discan) • ⚫ Missing
+          </p>
+        </div>
+      </section>
+
+      <!-- TAB 2: RIWAYAT & EXPORT -->
+      <section id="tab-logs" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Riwayat Pengangkutan</h2>
+            <button id="btn-export-csv" class="btn btn-sm">Export CSV (Excel)</button>
+          </div>
+          <div class="row" style="margin-bottom:12px">
+            <div class="field">
+              <label for="log-date-from">Dari Tanggal</label>
+              <input id="log-date-from" type="date" />
+            </div>
+            <div class="field">
+              <label for="log-date-to">Sampai Tanggal</label>
+              <input id="log-date-to" type="date" />
+            </div>
+            <div class="field">
+              <label for="log-filter-group">Kelompok</label>
+              <select id="log-filter-group">
+                <option value="">Semua Kelompok</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="log-filter-flag">Filter Flag</label>
+              <select id="log-filter-flag">
+                <option value="">Semua</option>
+                <option value="out_of_range">Out of Range (&gt;50m)</option>
+                <option value="cross_route">Lintas Rute</option>
+                <option value="damaged">Tag: Bin Rusak</option>
+                <option value="offline">Offline Sync</option>
+              </select>
+            </div>
+            <button id="btn-filter-logs" class="btn btn-secondary">Terapkan</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Waktu Scan</th>
+                  <th>QR Bin</th>
+                  <th>Kelompok</th>
+                  <th>Driver (NIP)</th>
+                  <th>Jarak GPS</th>
+                  <th>Tag & Flag</th>
+                  <th>Catatan</th>
+                  <th>Foto</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ASET BIN & PERBAIKAN -->
+      <section id="tab-bins" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Daftar Aset Bin & Tindak Lanjut Kerusakan</h2>
+            <select id="bin-filter-status">
+              <option value="">Semua Status</option>
+              <option value="unregistered">Unregistered</option>
+              <option value="active">Active</option>
+              <option value="damaged">Damaged</option>
+              <option value="missing">Missing</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>QR Code</th>
+                  <th>Status</th>
+                  <th>Tindak Lanjut Perbaikan</th>
+                  <th>Kelompok</th>
+                  <th>Kelurahan / Patokan</th>
+                  <th>Warna / Kapasitas</th>
+                </tr>
+              </thead>
+              <tbody id="bins-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: APPROVAL PERANGKAT -->
+      <section id="tab-devices" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Permohonan Ganti Perangkat (Maks. 2 Device/Akun)</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Driver (NIP)</th>
+                  <th>Device Baru</th>
+                  <th>Alasan</th>
+                  <th>Ganti Device Lama</th>
+                  <th>Status / Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="devreq-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Perangkat Aktif Terdaftar</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>User (NIP)</th>
+                  <th>Model</th>
+                  <th>Device ID</th>
+                  <th>Terdaftar</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="devices-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: CETAK BATCH QR -->
+      <section id="tab-qr" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header no-print">
+            <h2 class="card-title">Generator & Cetak Batch QR Code</h2>
+            <button id="btn-print-qr" class="btn btn-sm">Cetak / Simpan PDF</button>
+          </div>
+          <div class="row no-print" style="margin-bottom:12px">
+            <div class="field">
+              <label for="qr-prefix">Prefix</label>
+              <input id="qr-prefix" type="text" value="BIN-" />
+            </div>
+            <div class="field">
+              <label for="qr-start">Nomor Awal</label>
+              <input id="qr-start" type="number" value="1" min="1" />
+            </div>
+            <div class="field">
+              <label for="qr-end">Nomor Akhir</label>
+              <input id="qr-end" type="number" value="20" min="1" max="200" />
+            </div>
+            <button id="btn-gen-qr" class="btn btn-secondary">Generate QR</button>
+          </div>
+          <div id="qr-grid" class="qr-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: KELOMPOK & USER -->
+      <section id="tab-groups" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Daftar Kelompok / Armada</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nama Kelompok</th>
+                  <th>Plat Nomor</th>
+                  <th>Area Rute</th>
+                  <th>Tipe Kru</th>
+                </tr>
+              </thead>
+              <tbody id="groups-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Daftar Akun (Driver & Admin)</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>NIP</th>
+                  <th>Nama Lengkap</th>
+                  <th>Role</th>
+                  <th>Kelompok</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL FOTO -->
+  <div id="photo-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="card-header">
+        <h3 class="card-title" id="modal-title">Foto Bukti</h3>
+        <button id="btn-close-modal" class="btn btn-secondary btn-sm">Tutup</button>
+      </div>
+      <div id="modal-meta" style="font-size:12px;color:var(--muted)"></div>
+      <img id="modal-img" src="" alt="Foto Bukti" />
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="config.example.js"></script>
+  <script src="config.js" onerror="void 0"></script>
+  <script src="app.js"></script>
+</body>
+</html>
