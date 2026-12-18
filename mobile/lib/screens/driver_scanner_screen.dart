@@ -48,7 +48,9 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_processingScan) return;
-    final raw = capture.barcodes.firstOrNull?.rawValue?.trim();
+    final raw = capture.barcodes.isEmpty
+        ? null
+        : capture.barcodes.first.rawValue?.trim();
     if (raw == null || raw.isEmpty) return;
 
     setState(() => _processingScan = true);
