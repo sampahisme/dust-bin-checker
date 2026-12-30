@@ -1,0 +1,114 @@
+================================================================
+HANDOVER PROYEK: SISTEM MANAJEMEN ASET & MONITORING BIN SAMPAH
+================================================================
+
+Dokumen ini merangkum spesifikasi teknis, aturan bisnis, arsitektur
+sistem, dan rencana implementasi aplikasi monitoring pengangkutan
+sampah berbasis QR Code.
+
+----------------------------------------------------------------
+1. GAMBARAN UMUM & SKALA PROYEK
+----------------------------------------------------------------
+- Tujuan: Menjadikan setiap bin sampah sebagai aset terdata (lokasi,
+  spesifikasi, status) sekaligus memantau operasional pengangkutan
+  harian oleh driver.
+- Skala:
+  * Total aset: < 100 bin sampah.
+  * Petugas lapangan (driver): 7-8 kelompok/armada (eksekutor scan
+    adalah driver).
+- Pendekatan: Custom coding untuk proyek jangka panjang.
+
+----------------------------------------------------------------
+2. TECH STACK
+----------------------------------------------------------------
+- Mobile App (Android - 1 APK untuk Driver & Admin): Flutter (Dart)
+  * Scanner QR         : mobile_scanner (ML Kit)
+  * GPS / Geofencing   : geolocator
+  * Offline Local Queue: drift / sqflite
+  * Backend Client     : supabase_flutter
+- Backend & Database: Supabase (Free Tier untuk tahap awal)
+  * Database : PostgreSQL
+  * Storage  : Supabase Storage (bucket foto, target kompresi ~150 KB/foto)
+  * Auth     : Supabase Auth (Email/Password)
+- Web Dashboard Monitoring: HTML/JS atau React/Next.js + Leaflet.js
+  (di-host gratis via GitHub Pages / Vercel / Netlify)
+- Repository & CI/CD: GitHub (kode Flutter, Web Dashboard, arsip
+  migrasi SQL, dan opsional GitHub Actions untuk cloud build APK).
+
+----------------------------------------------------------------
+3. ATURAN BISNIS & ALUR OPERASIONAL
+----------------------------------------------------------------
+A. Manajemen Aset (Pre-Generated QR)
+1. Admin men-generate dan mencetak batch QR Code terlebih dahulu
+   dari Web Dashboard (contoh: BIN-001 s/d BIN-100).
+2. Tim lapangan menempel QR Code di fisik bin sampah.
+3. Tim lapangan membuka APK Android (role Admin/Surveyor) -> scan QR
+   yang masih berstatus 'unregistered' -> mengisi detail aset
+   (koordinat GPS otomatis, warna bin, kapasitas, kelurahan/ruas jalan,
+   patokan, foto fisik awal).
+
+B. Alur Kerja Driver (3-Tap Flow & Offline-First)
+- Offline-First: Aplikasi mengunduh data master bin (ID + koordinat)
+  ke memori lokal saat sinkronisasi. Ketika scan di area blank spot,
+  aplikasi menyimpan data & foto ke antrean lokal (local queue) dan
+  otomatis mengunggah (background sync) saat sinyal kembali stabil.
+- 3 Ketuk di HP Driver:
+  1. Buka App: Langsung tampil kamera scanner QR + indikator status
+     antrean offline.
+  2. Scan QR: Validasi rute kelompok, validasi radius GPS (maks. ~50m,
+     dihitung lokal via rumus Haversine), dan validasi cooldown time-out
+     (minimal jeda 2 jam sebelum bin yang sama bisa di-scan ulang untuk
+     siklus angkut berikutnya). Setelah lolos, otomatis buka kamera untuk
+     1 foto kondisi setelah diangkut.
+  3. Pilih Quick-Tag & Simpan: Pilihan tombol cepat tanpa mengetik
+     (Normal/Bersih, Volume Meluber, Akses Terhalang, Bin Rusak).
+     Foto diberi watermark otomatis (ID Bin, Nama Driver, Waktu,
+     Koordinat), dikompresi, lalu masuk antrean lokal.
+
+C. Frekuensi & Rute
+- Setiap kelompok (7-8 kelompok) memiliki rute bin masing-masing.
+- Frekuensi angkut idealnya dapat dilakukan lebih dari 1 kali sehari
+  per bin (menggunakan mekanisme cooldown antar scan).
+
+D. Keamanan Akun (1 Akun = 1 Device)
+- Akun bersifat personal per individu.
+- 1 akun hanya terkunci pada 1 perangkat (registered_device_id).
+- Driver tidak bisa berpindah perangkat secara otomatis; jika HP
+  rusak/ganti, aplikasi menampilkan tombol "Ajukan Ganti Perangkat"
+  yang masuk ke Web Dashboard Admin untuk di-approve / reject.
+
+----------------------------------------------------------------
+4. RANCANGAN SKEMA DATABASE (SUPABASE POSTGRESQL)
+----------------------------------------------------------------
+1. groups (Kelompok / Armada)
+   - id, group_name, vehicle_plate, route_area
+
+2. users (Driver & Admin)
+   - id (Supabase Auth), full_name, role ('driver' | 'admin'),
+     group_id, registered_device_id, device_model, is_active
+
+3. device_requests (Permohonan Ganti HP)
+   - id, user_id, new_device_id, new_device_model, reason,
+     status ('pending' | 'approved' | 'rejected'), created_at
+
+4. bins (Master Aset Bin)
+   - id, qr_code, status ('unregistered' | 'active' | 'damaged' | 'missing'),
+     group_id, latitude, longitude, color, capacity, district,
+     landmark, asset_photo_url, registered_at
+
+5. pickup_logs (Log Pengangkutan)
+   - id, bin_id, driver_id, group_id, scanned_at, scan_latitude,
+     scan_longitude, distance_meters, photo_url, quick_tags,
+     is_offline_sync
+
+----------------------------------------------------------------
+5. STATUS & LANGKAH SELANJUTNYA
+----------------------------------------------------------------
+[x] Finalisasi konsep & aturan bisnis (UX, offline-first, device lock,
+    geofencing + cooldown).
+[x] Penentuan tech stack (Flutter + Supabase + Web Dashboard + GitHub).
+[ ] Pembuatan akun & project Supabase (Region: Southeast Asia - Singapore).
+[ ] Eksekusi skrip SQL (tabel, relasi, RLS, & storage bucket) di Supabase.
+[ ] Inisialisasi repository GitHub & struktur proyek Flutter.
+[ ] Pembuatan prototipe Web Dashboard monitoring (peta Leaflet &
+    approval ganti perangkat).
