@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
@@ -25,10 +25,8 @@ class DriverScannerScreen extends StatefulWidget {
 }
 
 class _DriverScannerScreenState extends State<DriverScannerScreen> {
-  final MobileScannerController _scannerCtrl = MobileScannerController(
-    formats: [BarcodeFormat.qrCode],
-    detectionSpeed: DetectionSpeed.normal,
-  );
+  final GlobalKey _qrKey = GlobalKey(debugLabel: 'QR');
+  QRViewController? _qrCtrl;
   bool _processingScan = false;
   bool _cameraGranted = false;
   int _pendingCount = 0;
@@ -63,14 +61,14 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
     if (mounted) setState(() => _pendingCount = cnt);
   }
 
-  Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_processingScan) return;
-    final raw = capture.barcodes.isEmpty
-        ? null
-        : capture.barcodes.first.rawValue?.trim();
-    if (raw == null || raw.isEmpty) return;
-
-    await _processQrCode(raw);
+  void _onQRViewCreated(QRViewController controller) {
+    _qrCtrl = controller;
+    controller.scannedDataStream.listen((scanData) {
+      if (_processingScan) return;
+      final raw = scanData.code?.trim();
+      if (raw == null || raw.isEmpty) return;
+      _processQrCode(raw);
+    });
   }
 
   Future<void> _showManualQrDialog() async {
@@ -110,7 +108,7 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
     if (_processingScan) return;
     setState(() => _processingScan = true);
     try {
-      await _scannerCtrl.stop();
+      await _qrCtrl?.pauseCamera();
     } catch (_) {}
 
     try {
@@ -192,7 +190,7 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
       if (mounted) {
         setState(() => _processingScan = false);
         try {
-          await _scannerCtrl.start();
+          await _qrCtrl?.resumeCamera();
         } catch (_) {}
       }
     }
@@ -336,7 +334,7 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
 
   @override
   void dispose() {
-    _scannerCtrl.dispose();
+    _qrCtrl?.dispose();
     super.dispose();
   }
 
@@ -410,33 +408,17 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
             )
           : Stack(
               children: [
-                MobileScanner(
-                  controller: _scannerCtrl,
-                  onDetect: _onDetect,
-                  errorBuilder: (context, error, child) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.error_outline,
-                                size: 48, color: Colors.red),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Kamera error (${error.errorCode.name}): ${error.errorDetails?.message ?? "Tidak diketahui"}',
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: () => _scannerCtrl.start(),
-                              child: const Text('Muat Ulang Kamera'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                QRView(
+                  key: _qrKey,
+                  onQRViewCreated: _onQRViewCreated,
+                  formatsAllowed: const [BarcodeFormat.qrcode],
+                  overlay: QrScannerOverlayShape(
+                    borderColor: Colors.teal,
+                    borderRadius: 12,
+                    borderLength: 28,
+                    borderWidth: 8,
+                    cutOutSize: 260,
+                  ),
                 ),
                 Align(
                   alignment: Alignment.bottomCenter,
