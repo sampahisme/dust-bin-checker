@@ -413,7 +413,7 @@ class _DriverScannerScreenState extends State<DriverScannerScreen> {
                 MobileScanner(
                   controller: _scannerCtrl,
                   onDetect: _onDetect,
-                  errorBuilder: (context, error) {
+                  errorBuilder: (context, error, child) {
                     return Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
